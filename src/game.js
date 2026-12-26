@@ -317,7 +317,7 @@ const last=P=>P.buf[P.buf.length-1];
 function hearPlace(P,line){
  let a;try{a=JSON.parse(line.slice(line.indexOf('[')))}catch(e){return}if(!Array.isArray(a)||!a.every(Number.isFinite))return;const at=performance.now();P.seen=now();
  if(line[1]==='q'){if(a[0]===duo.me)RADIO().send('pr['+P.id+','+num(a[1],0,1e10)+']');return} // how long is the way there and back?
- if(line[1]==='r'){if(a[0]===duo.me){const way=at-a[1];if(way>=0&&way<5000)P.way=P.way===undefined?way:Math.min(way,P.way*1.1+3)}return}
+ if(line[1]==='r'){if(a[0]===duo.me){const way=at-a[1];if(way>=0&&way<5000)P.way=P.way===undefined?way:Math.min(way,P.way*1.02+1)}return}
  if(!duo.playing||a.length!==13||a[12]!==duo.run%100||P.sent!==undefined&&a[0]<=P.sent)return;P.sent=a[0]; // overtaken by a newer one
  // both clocks run alike, so the quickest message so far tells how they differ
  const lag=at-a[0];P.clock=P.clock===undefined||lag<P.clock?lag:Math.min(lag,P.clock+1.5);
