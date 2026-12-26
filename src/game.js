@@ -18,6 +18,7 @@ const cleanName=s=>String(s||'').replace(/\s+/g,' ').trim().slice(0,16);
 if(!save.name){save.name=NAMES[Math.random()*NAMES.length|0];store()}
 
 // ---------- sound ----------
+SOUNDS.swish=(k=1)=>hiss(.34,{f:260*k,to:620*k,q:.8,vol:.1*k,attack:.14});
 const wantSong=()=>'s',wantBed=()=>'w'+zoneIdx[place];
 // ---------- the course ----------
 // One long, tall field: soft ground with springy mushrooms below, vines hanging down from far above, bananas in between.
@@ -43,7 +44,7 @@ const fresh=(x,y)=>({x,y,vx:0,vy:0,rot:0,rotV:0,on:null,py:0,a:0,w:0,L:ROPE,ex:0
 function hangOn(v,free){ // take hold of a vine at the height he is at
  m.L=ROPE+(duoOn()?(duo.me-1.5)*46:0); // friends hang at different heights, so nobody is hidden behind somebody else
  const dx=m.x-v.x,a=Math.asin(clamp(dx/m.L,-.82,.82)),py=m.y-Math.cos(a)*m.L;
- m.on=v;m.a=a;m.py=py;m.ex=m.x-(v.x+Math.sin(a)*m.L);m.ey=0;m.hang=0;m.free=!!free;m.last=v;
+ m.on=v;m.a=a;m.py=py;m.swung=0;m.ex=m.x-(v.x+Math.sin(a)*m.L);m.ey=0;m.hang=0;m.free=!!free;m.last=v;
  let w=(m.vx*Math.cos(a)-m.vy*Math.sin(a))/m.L;if(a<.35)w=Math.max(w,.9);m.w=clamp(w,-2.6,2.6);
  m.rot=norm(m.rot);v.tug=1;
 }
@@ -53,20 +54,32 @@ function findVine(reach){let best=null,d=1e9;for(const v of vines){if(v===m.last
 const fingers=new Set();
 function press(){
  if(state!=='play'||m.st)return;m.want=true;
- if(m.on){if(m.free){m.free=false;m.go=true}return}
- const v=findVine(430);if(v)grab(v);
+ if(m.on){if(m.free){m.free=false;if(!real())m.go=true}return}
+ const v=findVine(real()?help().far:430);if(v)grab(v);
 }
 function lift(){m.want=false;if(state==='play'&&m.on&&!m.free)m.go=true}
 function grab(v){hangOn(v);sfx('grab');buzz(8);if(!m.st)monkeyCall('grab',{chance:.25})}
-function letGo(){
- const v=m.on;if(!v)return;const big=m.w>.4&&m.a>.2||behind(),ahead=vines.filter(q=>q.x>Math.max(v.x,m.x)+(big?560:170)),to=ahead[0];
+function flight(){ // how he would fly if he let go right now
+ const v=m.on,good=goodMoment(),big=real()?good&&m.a>.45:m.w>.4&&m.a>.2||behind(),ahead=vines.filter(q=>q.x>Math.max(v.x,m.x)+(big?560:170)),to=ahead[0];
  const T=(big?1.22:.98)*(behind()?.85:1),tx=(to?to.x:LEN+100)-110,ty=lane(tx)+90;
- m.on=null;m.go=false;m.free=false;m.ex=m.ey=0;
- m.vx=clamp((tx-m.x)/T,240,1150);m.vy=clamp((ty-m.y)/T-GRAV*T/2,-900,-330);
- m.rotV=big?6.6:0;m.joy=big?1:0;sfx('release',big?1500:700);if(big){monkeyCall('bigswing',{chance:.7,gap:2.5});puffAt(m.x,m.y,10,'star')}
+ let vx=clamp((tx-m.x)/T,240,1150),vy=clamp((ty-m.y)/T-GRAV*T/2,-900,-330);
+ if(real()){const k=good?help().aim:0,own=m.w*m.L,ox=Math.cos(m.a)*own,oy=-Math.sin(m.a)*own;vx=ox*1.1+(vx-ox*1.1)*k;vy=oy*1.1+(vy-oy*1.1)*k}
+ return{vx,vy,good,big};
 }
-function swing(o,dt){
- o.w+=-GRAV/o.L*Math.sin(o.a)*dt;const top=1.02,e=Math.cos(o.a)-Math.cos(top),need=e>0?Math.sqrt(2*GRAV/o.L*e):0,s=o.w<0?-1:1;
+function letGo(){
+ const v=m.on;if(!v)return;const f=flight();
+ m.on=null;m.go=false;m.free=false;m.ex=m.ey=0;m.vx=f.vx;m.vy=f.vy;m.air=0;
+ m.rotV=f.big?6.6:0;m.joy=f.big?1:0;sfx('release',f.big?1500:700);
+ if(f.big){monkeyCall('bigswing',{chance:.7,gap:2.5});puffAt(m.x,m.y,10,'star')}
+ if(real()){if(f.good){save.goods=(save.goods||0)+1;if(!f.big)puffAt(m.x,m.y,5,'star')}else if(m.vx<0)m.last=null}
+}
+// two ways to play. Easy: any touch will do, and he gets there by himself. Real: he swings and flies the way he is let go, nothing happens by itself,
+// and HELP says how much a letting go at a good moment is steered towards the next vine, and from how far away he can catch one
+const EASY=0,REAL=1,real=()=>save.mode===REAL,HELP=[{aim:.25,near:170,far:260,top:.92},{aim:.55,near:200,far:330,top:.96},{aim:.9,near:240,far:430,top:1.02}],help=()=>HELP[clamp(save.help|0,0,2)];
+const swingTop=()=>real()?help().top:1.02;
+const goodMoment=()=>!!m.on&&m.a>.24&&(m.w>0||m.a>.7); // on the way up at the front: the time to let go
+function swing(o,dt,top){ // topped up to a good size, and never past it
+ o.w+=-GRAV/o.L*Math.sin(o.a)*dt;const e=Math.cos(o.a)-Math.cos(top),need=e>0?Math.sqrt(2*GRAV/o.L*e):0,s=o.w<0?-1:1;
  if(Math.abs(o.w)<need)o.w+=s*1.7*dt;else o.w-=s*Math.min(1.7*dt,Math.abs(o.w)-need);
  o.a+=o.w*dt;if(Math.abs(o.a)>1.15){o.a=1.15*Math.sign(o.a);o.w*=-.2}
 }
@@ -77,24 +90,23 @@ function step(dt){
  if(m.bub){m.bub+=dt;m.x+=950*ease(Math.min(1,m.bub))*dt;const oy=m.y;m.y+=(lane(m.x)+80-m.y)*Math.min(1,dt*2);m.vy=(m.y-oy)/dt;m.vx=950*ease(Math.min(1,m.bub));m.rot*=1-Math.min(1,dt*4);if(m.x>LEN-420){m.bub=0;m.vy=-300}return}
  if(m.on){
   const v=m.on;m.hang+=dt;
-  // a swing that always works: it is topped up to a good size, and never grows past it
-  swing(m,dt);
+  const wasA=m.a;swing(m,dt,swingTop());if(wasA*m.a<0){m.swung=(m.swung||0)+1;if(state==='play')sfx('swish',.7+Math.min(.5,Math.abs(m.w)*.16))} // a whoosh at the bottom of every swing
   const off=Math.exp(-dt*9);m.ex*=off;m.py+=vinePull(v.x,m.py)*dt; // the vine eases him to its own height
   const ox=m.x,oy=m.y;m.x=v.x+Math.sin(m.a)*m.L+m.ex;m.y=m.py+Math.cos(m.a)*m.L;m.vx=(m.x-ox)/dt;m.vy=(m.y-oy)/dt;
   m.rot+=(-m.a-m.rot)*(1-Math.exp(-dt*14));m.rotV=0;
-  if(m.hang>(m.free?8:2.7)&&m.a>.5&&m.w>0&&state==='play')m.go=true; // held for ages: he hops on by himself, and catches the next one
-  if(m.go&&m.hang>.3&&!(m.a<-.5&&m.w<0&&m.hang<.6))letGo();
+  if(!real()&&m.hang>(m.free?8:2.7)&&m.a>.5&&m.w>0&&state==='play')m.go=true; // held for ages: he hops on by himself, and catches the next one
+  if(m.go&&(real()||m.hang>.3&&!(m.a<-.5&&m.w<0&&m.hang<.6)))letGo();
   return;
  }
  m.vy+=GRAV*dt;
  const drop=(FLOOR-64)-m.y;
  if(m.vy>0&&(!m.want||drop<240)){ // coming down: he drifts to the next mushroom, so he always lands on one
-  const T=(-m.vy+Math.sqrt(m.vy*m.vy+2*GRAV*Math.max(0,drop)))/GRAV,land=m.x+m.vx*T;let s=null,d=1e9;for(const q of shrooms){const e=Math.abs(q.x-land);if(q.x>m.x-60&&e<d){d=e;s=q}}
+  const T=(-m.vy+Math.sqrt(m.vy*m.vy+2*GRAV*Math.max(0,drop)))/GRAV,land=m.x+m.vx*T;let s=null,d=1e9;for(const q of shrooms){const e=Math.abs(q.x-land);if((real()||q.x>m.x-60)&&e<d){d=e;s=q}}
   if(s&&drop<760)m.vx+=clamp((s.x-m.x)/Math.max(.05,T)-m.vx,-1500*dt,1500*dt);
  }
  m.x+=m.vx*dt;m.y+=m.vy*dt;
  if(m.rotV){m.rot+=m.rotV*dt;const turns=m.rot/(Math.PI*2);if(turns>=1){m.rot=norm(m.rot);m.rotV=0}}else m.rot+=(clamp(m.vy/1600,-.3,.3)-m.rot)*(1-Math.exp(-dt*5));
- if(m.want){const v=findVine(230);if(v&&v.x-m.x<230&&m.y>lane(v.x)-330)grab(v)}
+ if(m.want){const near=real()?help().near:230,v=findVine(near);if(v&&v.x-m.x<near&&m.y>lane(v.x)-330)grab(v)}
  if(!m.on&&m.y>FLOOR-64)bounce();
  if(m.x>LEN-460)finish();
 }
@@ -102,7 +114,9 @@ function bounce(){
  let s=null,d=1e9;for(const q of shrooms){const e=Math.abs(q.x-m.x);if(e<d){d=e;s=q}}
  m.y=FLOOR-64;if(s&&d<150){s.v=-9;s.hit=1}
  const far=behind()?700:300,to=shrooms.find(q=>q.x>m.x+far);
- m.vy=BOUNCE;m.vx=((to?to.x:LEN)-m.x)/(-2*BOUNCE/GRAV);m.sqV=7;m.last=null;if(Math.abs(m.rot)<.5)m.rotV=0;
+ m.vy=BOUNCE;m.vx=((to?to.x:LEN)-m.x)/(-2*BOUNCE/GRAV);
+ if(real()){const v=vines.reduce((a,b)=>Math.abs(b.x-m.x)<Math.abs(a.x-m.x)?b:a);m.vx=clamp((v.x-20-m.x)/(-BOUNCE/GRAV),-330,330)} // here a mushroom only throws him up beside the nearest vine. Catching it and getting on is his own work
+m.sqV=7;m.last=null;if(Math.abs(m.rot)<.5)m.rotV=0;
  sfx('boing');buzz(12);puffAt(m.x,m.y+40,7,'dot');monkeyCall('happy',{chance:.35});
 }
 function touchThings(dt){
@@ -212,6 +226,16 @@ function drawStage(){
  g.strokeStyle=shade(wood,-40);g.lineWidth=4;g.lineCap='round';g.beginPath();for(let i=1;i<14;i++){const x=x0+i*57;g.moveTo(x,STAGE+44);g.lineTo(x+(i%3-1)*6,FLOOR+6)}g.stroke();
  inked(g,'#e8bd84',()=>g.ellipse(LEN+400,STAGE+10,418,32,0,0,7),6);for(const k of [.78,.52,.26])path(g,'#c9955a',3,()=>g.ellipse(LEN+400,STAGE+10,418*k,32*k,0,0,7));
 }
+function drawFlight(){ // dots along the way he would fly. They turn gold and grow when it is time to let go
+ if(state!=='play'||!m.on||m.free||m.st||m.hang<.12)return;const f=flight(),k=m.shine=(m.shine||0)+((f.good?1:0)-(m.shine||0))*(1-Math.exp(-frameDt*14)),learnt=real()?1:.75;
+ ctx.fillStyle=k>.5?'#ffe14d':'#ffffff';ctx.strokeStyle='rgba(20,40,20,.55)';ctx.lineWidth=3;
+ for(let i=1;i<9;i++){const u=i*.085+(t*.5%1)*.085,x=m.x+f.vx*u,y=m.y+f.vy*u+GRAV*u*u/2;if(y>FLOOR-20)break;ctx.globalAlpha=(.22+.7*k)*learnt*(1-i/11);ctx.beginPath();ctx.arc(x,y,(5+7*k)*(1-i*.05),0,7);ctx.fill();if(k>.3)ctx.stroke()}
+ ctx.globalAlpha=1;
+}
+function drawCatch(){ // flying without a finger down: a ring round the vine he could catch now
+ if(state!=='play'||!real()||m.on||m.st||m.bub||m.want)return;const v=findVine(help().far);if(!v)return;const y=clamp(m.y-40,lane(v.x)-200,v.tip-30),q=1+Math.sin(t*9)*.12;
+ ctx.strokeStyle='#ffe14d';ctx.lineWidth=8;ctx.globalAlpha=.9;ctx.beginPath();ctx.arc(v.x,y,44*q,0,7);ctx.stroke();ctx.globalAlpha=.25;ctx.fillStyle='#ffe14d';ctx.fill();ctx.globalAlpha=1;
+}
 function world(dt){
  const x0=cam-160,x1=cam+viewW()+160,held=new Set(),mine=state==='play'||state==='home'?{x:m.x,y:m.y,r:m.rot,on:!!m.on,vx:m.vx,vy:m.vy,st:m.st,n:duo?duo.me:1,wear:save.wear,sq:m.sq,joy:m.joy,bub:m.bub,dizzy:m.dizzy}:null;
  const pl=duoOn()?pals().map(P=>[P,palAt(P)]).filter(a=>a[1]):[];
@@ -222,12 +246,12 @@ function world(dt){
  for(const b of bananas)if(!b.gone&&b.x>x0&&b.x<x1)banana(b.x,b.y);
  if(save.hard)for(const c of critters)if(c.vis&&c.x>x0-80&&c.x<x1+80){if(c.hit){ctx.save();ctx.translate(c.x,c.y);ctx.rotate(c.spin);ctx.translate(-c.x,-c.y);drawHazard(c);ctx.restore()}else drawHazard(c)}
  for(const [P,p] of pl){if(p.x<x0-200||p.x>x1+200)continue;const o={...p,wear:P.wear,n:P.id,joy:p.st===2?1:0};drawTrail(o,P,dt);if(p.on)heldVine(p.ax,p.ay,p.x,p.y,1+p.vi*1.7,P.wear,p.vx,vines[p.vi]?vines[p.vi].tip:900,1);drawOne(o,P)}
- if(mine){drawTrail(mine,m,dt);if(m.on)heldVine(m.on.x,m.py,m.x,m.y,m.on.seed,save.wear,m.vx,m.on.tip,m.hang);drawOne(mine,m)}
+ if(mine){drawFlight();drawCatch();drawTrail(mine,m,dt);if(m.on)heldVine(m.on.x,m.py,m.x,m.y,m.on.seed,save.wear,m.vx,m.on.tip,m.hang);drawOne(mine,m)}
  drawParts();drawBushes(x0,x1);
 }
 function draw(dt){
  frameDt=dt;const g=ctx;g.setTransform(S,0,0,S,0,OY*S);
- bgY=clamp(camY+viewH()/2-560,-300,500);focus=0;backdrop(zoneIdx[place]);particlesFx(zone().fx,1);
+ bgY=clamp(camY+viewH()/2-560,-300,500);focus=0;backdrop(zoneIdx[place]);if(fine>.65)particlesFx(zone().fx,1);
  g.save();g.translate(0,-OY);g.scale(zm,zm);g.translate(-cam,-camY);world(dt);g.restore();
  if(state==='play')edges();
 }
@@ -251,13 +275,13 @@ let runs=0;
 function begin(n,s,x=0){ // start in a place, at its beginning or beside friends who are already on their way
  lampOn();
  wipe(()=>{
-  build(n,s);save.place=n;store();show(null);state='play';runs++;x=clamp(x,0,LEN-1200);const v=vines.reduce((a,b)=>Math.abs(b.x-x)<Math.abs(a.x-x)?b:a);
+  build(n,s);save.place=n;store();show(null);state='play';began=t;runs++;x=clamp(x,0,LEN-1200);const v=vines.reduce((a,b)=>Math.abs(b.x-x)<Math.abs(a.x-x)?b:a);
   m=fresh(v.x-150,lane(v.x)+60);hangOn(v,true);m.py=lane(v.x)-ROPE+120;m.a=-.6;m.w=.4;m.ex=0;m.rot=.6;m.x=v.x+Math.sin(m.a)*m.L;m.y=m.py+Math.cos(m.a)*m.L;aim(0,true);idleFor=0;
   layer(zoneIdx[n],0);layer(zoneIdx[n],1);layer(zoneIdx[n],2);$('goAgain').hidden=true;shownGot=-1;tapeReady();
  });
 }
 function goHome(){wipe(()=>{state='home';build(save.place,7);const v=vines[3];m=fresh(v.x,lane(v.x));hangOn(v,true);m.py=lane(v.x)-ROPE;m.a=-.3;m.w=.6;critters=[];bananas=[];aim(0,true);show('home');tapeReady()})}
-let wiping=0;
+let wiping=0,fine=1,began=0;
 function wipe(fn){const w=$('wipe'),id=++wiping;w.classList.add('on');setTimeout(()=>{if(id!==wiping)return;fn();requestAnimationFrame(()=>requestAnimationFrame(()=>{if(id===wiping)w.classList.remove('on')}))},260)}
 const nextPlace=()=>(place+1)%PLACES.length,newSeed=()=>1+(Math.random()*1e9|0);
 function goNext(){ // the big GO! after a party. Together, whoever presses it takes everybody along
@@ -267,7 +291,7 @@ function goNext(){ // the big GO! after a party. Together, whoever presses it ta
 function leave(){if(duo)duoStop();goHome()}
 
 // ---------- playing together ----------
-const LITEV=3,AHEAD=.4;let duo=null,hosts=new Map(),sendT=0,arrived=0;
+const LITEV=4,AHEAD=.4;let duo=null,hosts=new Map(),sendT=0,arrived=0;
 const RADIO=()=>window.MonkeyLink||WEBPLAY?hub:null;
 const num=(v,lo,hi,or=0)=>Number.isFinite(v)?clamp(v,lo,hi):or;
 const pals=()=>duo?[...duo.pals.values()].filter(p=>p.told):[],now=()=>performance.now()/1000;
@@ -330,24 +354,24 @@ const placeKind=()=>m.st===2?3:m.st||m.bub?2:m.on?1:0; // 0 flying, 1 swinging, 
 function tellPlace(dt){
  const kind=placeKind(),q=duo.mine||(duo.mine={}),fresh=q.kind!==kind||q.on!==m.on||Math.abs(m.vy-q.vy)>260;q.kind=kind;q.on=m.on;q.vy=m.vy;
  if((sendT-=dt)>0&&!fresh)return;sendT=.075+.012*(duo.pals.size-1);const r=Math.round;
- RADIO().send('p'+JSON.stringify([r(performance.now()),r(m.x),r(m.y),+norm(m.rot).toFixed(2),kind,m.on?m.on.i:0,m.on?r(m.py):0,r(m.vx),r(m.vy),+(kind?0:m.rotV).toFixed(1),m.st,m.bub?1:0,duo.run%100]));
+ RADIO().send('p'+JSON.stringify([r(performance.now()),r(m.x),r(m.y),+norm(m.rot).toFixed(2),kind,m.on?m.on.i:0,m.on?r(m.py):0,r(m.vx),r(m.vy),+(kind?0:m.rotV).toFixed(1),m.st,m.bub?1:0,duo.run%100,swingTop()]));
 }
 const last=P=>P.buf[P.buf.length-1];
 function hearPlace(P,line){
  let a;try{a=JSON.parse(line.slice(line.indexOf('[')))}catch(e){return}if(!Array.isArray(a)||!a.every(Number.isFinite))return;const at=performance.now();P.seen=now();
  if(line[1]==='q'){if(a[0]===duo.me)RADIO().send('pr['+P.id+','+num(a[1],0,1e10)+']');return} // how long is the way there and back?
  if(line[1]==='r'){if(a[0]===duo.me){const way=at-a[1];if(way>=0&&way<5000)P.way=P.way===undefined?way:Math.min(way,P.way*1.02+1)}return}
- if(!duo.playing||a.length!==13||a[12]!==duo.run%100||P.sent!==undefined&&a[0]<=P.sent)return;P.sent=a[0]; // overtaken by a newer one
+ if(!duo.playing||a.length!==14||a[12]!==duo.run%100||P.sent!==undefined&&a[0]<=P.sent)return;P.sent=a[0]; // overtaken by a newer one
  // both clocks run alike, so the quickest message so far tells how they differ
  const lag=at-a[0];P.clock=P.clock===undefined||lag<P.clock?lag:Math.min(lag,P.clock+1.5);
  const old=P.buf.length?palGuess(P,at):null,vi=clamp(a[5]|0,0,vines.length-1);
- P.buf.push({t:a[0],x:clamp(a[1],-1e3,LEN+2e3),y:clamp(a[2],-3e3,3e3),r:clamp(a[3],-9,9),kind:a[4]|0,on:a[4]===1,vi,ax:vines[vi].x,ay:clamp(a[6],-4e3,3e3),vx:clamp(a[7],-2e3,2e3),vy:clamp(a[8],-2e3,2e3),spin:clamp(a[9],-30,30),st:a[10]|0,bub:a[11]});if(P.buf.length>3)P.buf.shift();
+ P.buf.push({t:a[0],x:clamp(a[1],-1e3,LEN+2e3),y:clamp(a[2],-3e3,3e3),r:clamp(a[3],-9,9),kind:a[4]|0,on:a[4]===1,vi,ax:vines[vi].x,ay:clamp(a[6],-4e3,3e3),vx:clamp(a[7],-2e3,2e3),vy:clamp(a[8],-2e3,2e3),spin:clamp(a[9],-30,30),st:a[10]|0,bub:a[11],top:clamp(a[13],.5,1.1)});if(P.buf.length>3)P.buf.shift();
  const is=palGuess(P,at),e=P.off||(P.off={x:0,y:0,r:0});if(old){e.x+=old.x-is.x;e.y+=old.y-is.y;e.r=norm(e.r+old.r-is.r)}if(!old||Math.hypot(e.x,e.y)>900)e.x=e.y=e.r=0;
 }
 function palGuess(P,at){
  const s=last(P),q={...s},age=clamp((at-s.t-P.clock+Math.min(400,P.way||0)/2)/1000,0,AHEAD);
  if(s.kind===1){let L=Math.max(60,Math.hypot(s.x-s.ax,s.y-s.ay)),o={a:Math.atan2(s.x-s.ax,s.y-s.ay),w:0,L};o.w=(s.vx*Math.cos(o.a)-s.vy*Math.sin(o.a))/L;const a0=o.a,n=Math.ceil(age*90),h=n?age/n:0;let py=s.ay;
-  for(let i=0;i<n;i++){swing(o,h);py+=vinePull(s.ax,py)*h}
+  for(let i=0;i<n;i++){swing(o,h,s.top);py+=vinePull(s.ax,py)*h}
   q.x=s.ax+Math.sin(o.a)*L;q.y=py+Math.cos(o.a)*L;q.ay=py;q.vx=Math.cos(o.a)*o.w*L;q.vy=-Math.sin(o.a)*o.w*L;q.r=s.r-(o.a-a0)}
  else if(s.kind===0){q.x+=s.vx*age;q.y+=s.vy*age+GRAV*age*age/2;q.vy+=GRAV*age;q.r+=s.spin*age;
   if(q.y>FLOOR-64&&q.vy>0){const f=FLOOR-64,back=(q.vy-Math.sqrt(Math.max(0,q.vy*q.vy-2*GRAV*(q.y-f))))/GRAV;q.vy=BOUNCE+GRAV*back;q.y=f+BOUNCE*back+GRAV*back*back/2}} // he has landed on a mushroom by now
@@ -365,7 +389,7 @@ function duoTick(dt){
  if(!duo.playing||state!=='play')return;
  tellPlace(dt);
  // when somebody has been waiting at the party for a while, a bubble brings the last ones there
- if(!m.st&&pals().some(P=>P.buf.length&&P.buf[P.buf.length-1].st===2)){arrived+=dt;if(arrived>18&&!m.bub){m.on=null;m.bub=.01;m.want=false;sfx('ready')}}
+ if(!m.st&&pals().some(P=>P.buf.length&&P.buf[P.buf.length-1].st===2)){arrived+=dt;if(arrived>(real()?50:18)&&!m.bub){m.on=null;m.bub=.01;m.want=false;sfx('ready')}}
 }
 
 // ---------- pages ----------
@@ -374,7 +398,10 @@ function show(id){for(const s of document.querySelectorAll('.screen'))s.hidden=s
 let shownGot=-1,idleFor=0;
 function hud(dt){
  if(got!==shownGot){shownGot=got;$('count').textContent=got;const e=$('bunch');e.classList.remove('bump');void e.offsetWidth;e.classList.add('bump')}
- const hint=state==='play'&&!m.st&&!m.bub&&!fingers.size&&(m.free||(idleFor+=dt)>5);if(fingers.size)idleFor=0;$('hint').hidden=!hint;
+ // the hand: hold now, or let go now. In the real way of playing it stays until he has got the hang of it, and comes back when he is stuck
+ if(fingers.size)idleFor=0;else idleFor+=dt;m.air=m.on?0:(m.air||0)+dt;const on=state==='play'&&!m.st&&!m.bub,learning=real()&&(save.goods||0)<12,lost=real()&&(m.swung||0)>5&&!m.free;
+ const lets=on&&m.on&&!m.free&&fingers.size&&(learning||lost)&&goodMoment(),hold=on&&!fingers.size&&(m.free||idleFor>(learning?1:5));
+ $('hint').hidden=!hold&&!lets;$('hint').classList.toggle('up',!!lets);
 }
 // My Monkey: everything is free. A tap puts it on, another tap takes it off
 const TABS=[['look','Fur'],['style','Shape'],['hat','Hats'],['face','Face'],['shirt','Shirts'],['back','Wings'],['trail','Trails'],['swing','Vines']];
@@ -428,14 +455,18 @@ function buildDuo(){
 }
 setInterval(()=>{if(current==='together'&&duo&&!duo.up&&!duo.host&&!duo.joining&&window.MonkeyLink)buildDuo()},2500);
 // Grown-ups
-function buildGrown(){for(const [id,on] of [['optMusic',save.musicVol>0],['optSound',save.masterVol>0],['optHard',save.hard]]){$(id).classList.toggle('on',on);$(id).setAttribute('aria-pressed',on)}}
-const flip={optMusic(){save.musicVol=save.musicVol>0?0:.6;save.ambVol=save.musicVol},optSound(){save.masterVol=save.masterVol>0?0:.85},optHard(){save.hard=!save.hard}};
+function buildGrown(){for(const [id,on] of [['optMusic',save.musicVol>0],['optSound',save.masterVol>0],['optHard',save.hard]]){$(id).classList.toggle('on',on);$(id).setAttribute('aria-pressed',on)}
+ $('optHelp').lastChild.textContent=['A little','Some','Lots'][clamp(save.help|0,0,2)]}
+const flip={optHelp(){save.help=((save.help|0)+2)%3},optMusic(){save.musicVol=save.musicVol>0?0:.6;save.ambVol=save.musicVol},optSound(){save.masterVol=save.masterVol>0?0:.85},optHard(){save.hard=!save.hard}};
 for(const id in flip)$(id).onclick=()=>{flip[id]();store();audioStart();setLevels();buildGrown();sfx('tap')};
 // a button for grown-ups: it only works when it is held for a second, so little fingers do not leave by accident
 function holdButton(e,fn){let timer=0;const off=()=>{clearTimeout(timer);timer=0;e.classList.remove('hold')};e.addEventListener('pointerdown',ev=>{ev.stopPropagation();off();e.classList.add('hold');timer=setTimeout(()=>{off();sfx('ready');fn()},1000)});for(const n of ['pointerup','pointercancel','pointerleave'])e.addEventListener(n,off);e.addEventListener('keydown',ev=>{if(ev.key==='Enter')fn()})}
 holdButton($('leave'),leave);holdButton($('gear'),()=>{buildGrown();show('grown')});
 const open=(id,fn)=>()=>{sfx('tap');fn&&fn();show(id);if(id==='together')buildDuo()};
 $('play').onclick=()=>{sfx('ready');goFull();begin(save.place,newSeed())};
+function showMode(){for(const [id,n] of [['modeEasy',EASY],['modeReal',REAL]]){const on=(save.mode|0)===n;$(id).classList.toggle('on',on);$(id).setAttribute('aria-pressed',on)}}
+for(const [id,n] of [['modeEasy',EASY],['modeReal',REAL]])$(id).onclick=()=>{if((save.mode|0)!==n){save.mode=n;if(n===REAL)save.goods=0;store()}sfx('ready');showMode()};
+showMode();
 $('toMonkey').onclick=open('monkey',()=>{tryT0=t;buildMonkey()});$('toPlaces').onclick=open('places',buildPlaces);$('toTogether').onclick=open('together');
 $('fitDone').onclick=$('placesDone').onclick=$('grownDone').onclick=open('home');$('togetherDone').onclick=()=>{sfx('tap');if(duo){duoStop();buildDuo()}else show('home')};
 $('dice').onclick=surprise;$('goAgain').onclick=()=>{sfx('ready');goNext()};
@@ -451,7 +482,7 @@ document.addEventListener('pointerup',()=>audioStart(),true);
 const portrait=()=>innerHeight>innerWidth;
 function resize(){
  const w=Math.max(innerWidth,innerHeight),h=Math.min(innerWidth,innerHeight),a=$('app');a.style.width=w+'px';a.style.height=h+'px';a.style.transform=portrait()?`translateX(${innerWidth}px) rotate(90deg)`:'none';a.classList.toggle('turned',portrait());a.style.setProperty('--u',Math.min(h/100,w/178)+'px');
- DPR=Math.min(devicePixelRatio||1,2);cv.width=Math.round(w*DPR);cv.height=Math.round(h*DPR);S=Math.min(cv.height/H,cv.width/1170);if(Math.abs(S-S0)>.01){cache.clear();RESTPIC.clear();SHROOMPIC.clear()}S0=S;W=cv.width/S;OY=Math.max(0,cv.height/S-H)/2;if(state==='play'||m.on)aim(0,true);
+ DPR=Math.min(devicePixelRatio||1,2)*fine;cv.width=Math.round(w*DPR);cv.height=Math.round(h*DPR);S=Math.min(cv.height/H,cv.width/1170);if(Math.abs(S-S0)>.01){cache.clear();RESTPIC.clear();SHROOMPIC.clear()}S0=S;W=cv.width/S;OY=Math.max(0,cv.height/S-H)/2;if(state==='play'||m.on)aim(0,true);
 }
 addEventListener('resize',resize);addEventListener('orientationchange',()=>{resize();setTimeout(resize,300)});
 function goFull(){if(IN_APP||!matchMedia('(pointer: coarse)').matches||document.fullscreenElement)return;const el=document.documentElement;try{const r=el.requestFullscreen&&el.requestFullscreen({navigationUI:'hide'});if(r&&r.then)r.then(()=>screen.orientation&&screen.orientation.lock&&screen.orientation.lock('landscape').catch(()=>{})).catch(()=>{})}catch(e){}}
@@ -466,7 +497,14 @@ document.addEventListener('visibilitychange',()=>document.hidden?pause():resumed
 addEventListener('blur',()=>{if(fingers.size){fingers.clear();lift()}});
 // ---------- every frame ----------
 let prev=performance.now();
+// a slow tablet gets a picture with fewer dots, step by step, until it runs smoothly. The first seconds of a place do not count, because then it is still painting
+let slowSum=0,slowN=0;
+function keepUp(ms){
+ if(state!=='play'||t-began<2.5||$('wipe').classList.contains('on')||ms>400||document.hidden){slowSum=slowN=0;return}slowSum+=ms;slowN++;if(slowSum<1600)return;
+ const each=slowSum/slowN;slowSum=slowN=0;if(each>25&&fine>.5){fine=Math.max(.5,fine*(each>42?.62:.8));resize()}
+}
 function frame(at){
+ keepUp(at-prev);
  const dt=clamp((at-prev)/1000,0,.05);prev=at;t+=dt;const n=Math.max(1,Math.ceil(dt/.009));
  if(dt>0){for(let i=0;i<n;i++)step(dt/n);
   m.sqV+=(-m.sq*260-m.sqV*14)*dt;m.sq=clamp(m.sq+m.sqV*dt,-.3,.35);m.dizzy=Math.max(0,(m.dizzy||0)-dt);

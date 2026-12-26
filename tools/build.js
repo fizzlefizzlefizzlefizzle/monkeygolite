@@ -1,5 +1,7 @@
 // Puts the pieces of Monkey Go Lite into one page. usage: node build.js <src folder> <out.html>
 const fs=require('fs'),[,,src,out]=process.argv,r=f=>fs.readFileSync(src+'/'+f,'utf8');
+// Fire tablets can have a browser from years back, so newer ways of writing are turned into older ones. usage needs TypeScript (npm i -g typescript)
+const ts=require(process.env.TS||'typescript'),old=code=>ts.transpileModule(code,{compilerOptions:{target:'ES2018',module:'None',allowJs:true,removeComments:false}}).outputText;
 fs.writeFileSync(out,`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -15,10 +17,10 @@ ${r('font.css')}
 ${r('style.css')}</style>
 </head>
 <body>
-${r('page.html')}${r('peer.html')}
+${r('page.html')}${r('peer.html').replace(/(<script[^>]*>)([^]*)(<\/script>)/,(a,b,c,d)=>b+old(c)+d)}
 <script type="application/json" id="pics">${r('pics.json')}</script>
 <script>
-${['core.js','art.js','sound.js','link.js','game.js'].map(r).join('\n')}</script>
+${old(['core.js','art.js','sound.js','link.js','game.js'].map(r).join('\n'))}</script>
 ${r('tapes.html')}
 <script>tapeReady()</script>
 </body>
