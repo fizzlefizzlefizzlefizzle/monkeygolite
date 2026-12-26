@@ -19,7 +19,7 @@ const hub={hosting:false,open:false,near:new Set(),far:new Map(),up:'',peer:null
    else if(what==='line'){if(!this.near.has(id))return;for(const p of this.far.values())this.tell(p,id+text)}
    else if(what==='closed'&&!this.near.delete(id))return}
   else if(what==='open')this.up='near';else if(this.up==='far')return;
-  linkSays(what,text,more)},
+  if(what==='closed'&&!this.hosting)this.up='';linkSays(what,text,more)},
  // ---- the meeting point
  meet(id,then){
   if(this.peer)this.peer.destroy();const now=this.round,old=()=>now!==this.round||this.peer!==q;let q;
@@ -34,7 +34,7 @@ const hub={hosting:false,open:false,near:new Set(),far:new Map(),up:'',peer:null
  },
  back(){const q=this.peer;if(!q||q.destroyed)this.meet(ROOM+this.code);else if(q.disconnected)q.reconnect()}, // the line to the meeting point can drop, for instance while the phone was locked
  noMeeting(){if(this.hosting){if(duo&&!duo.playing){duo.code='';duo.offline=true;buildDuo()}if(this.peer&&this.peer.destroyed){const now=this.round;setTimeout(()=>{if(now===this.round&&this.open&&(!this.peer||this.peer.destroyed))this.back()},3000)}}else if(!this.up)this.failed('The internet is needed to find a code')},
- failed(say){for(const p of [...this.far.values(),...this.calls])this.hangUp(p);const q=this.peer;this.peer=null;if(q)setTimeout(()=>q.destroy(),500);linkSays('failed','','');if(duo){duo.say=say;buildDuo()}},
+ failed(say){for(const p of [...this.far.values(),...this.calls])this.hangUp(p);const q=this.peer;this.peer=null;if(q)setTimeout(()=>q.destroy(),500);linkSays('failed','','');if(duo&&!duo.back){duo.say=say;buildDuo()}},
  calls:new Set(), // two phones that are still finding each other
  // one line to another phone: what is said goes over the library's channel, where the monkeys are over a second one that never waits for lost messages
  wire(c){
@@ -58,6 +58,6 @@ const hub={hosting:false,open:false,near:new Set(),far:new Map(),up:'',peer:null
   else if(/^#[1-3]$/.test(text)){this.up='far';if(this.peer)this.peer.disconnect();const n=NEAR();if(n)n.stop();linkSays('open','guest',text[1])}
   else if(/^[0-3]./.test(text))linkSays('line',text.slice(1),text[0])},
  hangUp(p){const id=p.id;p.id=-2;this.calls.delete(p);if(id>=0&&this.far.get(id)===p){this.far.delete(id);const n=NEAR();if(this.hosting&&n&&n.hold)n.hold(id,false)}setTimeout(()=>p.c.close(),400)}, // time for the last words
- lost(p){if(p.id===-2||p.now!==this.round)return;const id=p.id;this.hangUp(p);if(id>=0)linkSays('closed','',''+id);else if(!this.hosting&&!this.up)this.failed('That did not work. Use the same Wi-Fi and try again')}
+ lost(p){if(p.id===-2||p.now!==this.round)return;const id=p.id;this.hangUp(p);if(id>=0&&!this.hosting)this.up='';if(id>=0)linkSays('closed','',''+id);else if(!this.hosting&&!this.up)this.failed('That did not work. Use the same Wi-Fi and try again')}
 };
 window.linkEvent=(what,text,more)=>hub.heardNear(what,text,more);

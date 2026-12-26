@@ -1,6 +1,6 @@
 // Takes MonkeyGo!'s drawings, sounds and phone-to-phone link out of its page, for Monkey Go Lite.
 // usage: node extract.js <MonkeyGo! 6.0 index.html> <src folder>
-// link.js was fixed by hand afterwards (call() makes up its own name): keep that when extracting again
+// link.js was fixed by hand afterwards (call() makes up its own name, a lost line empties "up", failed() while coming back): keep that when extracting again
 const fs=require('fs'),[,,page,out]=process.argv,L=fs.readFileSync(page,'utf8').split('\n');
 const at=(s,from=0)=>{const i=L.findIndex((l,n)=>n>=from&&l.startsWith(s));if(i<0)throw Error('not found: '+s);return i};
 const cut=(a,b)=>{const i=at(a);return L.slice(i,at(b,i+1)).join('\n')};
