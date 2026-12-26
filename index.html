@@ -2532,7 +2532,7 @@ function finish(){m.st=1;m.fly=0;m.from=[m.x,m.y];m.on=null;m.want=false;m.bub=0
 function partyStep(dt){
  const n=duo?duo.me:1,x=spotX(n),y=STAGE-53; // his feet on the wood
  if(m.st===1){m.fly+=dt/1.25;const u=Math.min(1,m.fly),ox=m.x,oy=m.y;m.x=m.from[0]+(x-m.from[0])*u;m.y=m.from[1]+(y-m.from[1])*u-Math.sin(u*Math.PI)*260;m.rot=ease(u)*Math.PI*2;m.vx=(m.x-ox)/dt;m.vy=(m.y-oy)/dt;
-  if(u>=1){m.st=2;m.rot=0;m.vx=m.vy=0;m.sqV=7;m.y=y;m.x=x;m.danced=t;sfx('level');monkeyCall('cheer',{force:true,at:.15});party=party||{t0:t,next:0}}return}
+  if(u>=1){m.st=2;m.rot=0;m.vx=m.vy=0;m.sqV=7;m.y=y;m.x=x;m.danced=t;nearDoor(true);sfx('level');monkeyCall('cheer',{force:true,at:.15});party=party||{t0:t,next:0}}return}
  party.next-=dt;if(party.next<=0){party.next=.8;confetti(rnd(LEN,LEN+800),STAGE-rnd(330,520),16);if(Math.random()<.35)sfx(['jig','jig2','jig3','jig4'][Math.random()*4|0])}
  if(!party.go&&t-party.t0>2.2&&everyoneIn()){party.go=true;$('goAgain').hidden=false}
 }
@@ -2644,7 +2644,7 @@ function edges(){
 function aim(dt,now){
  if(state==='home'){zm=.95;cam=m.on.x-viewW()*.27;camY=m.py+ROPE-viewH()*.44;return}
  let want=.8,lx=m.x,look=.36;
- if(duoOn())for(const P of pals()){const p=palAt(P);if(p&&Math.abs(p.x-m.x)<1250)want=Math.min(want,clamp(W/(Math.abs(p.x-m.x)*1.3+720),.6,.8))} // a wider view when friends are near
+ if(duoOn())want=.68; // together the view is wider, and it stays that way: zooming along with friends made everything wobble
  const e=now?1:1-Math.exp(-dt*1.6);m.camP=now||m.camP===undefined?0:m.camP;zm+=(want-zm)*e;
  let tx=lx-viewW()*look;if(m.st){tx=LEN+400-viewW()/2}
  const ty=clamp(m.y-viewH()*.46,-300,FLOOR+(m.st?300:150)-viewH());
@@ -2671,12 +2671,13 @@ function goNext(){ // the big GO! after a party. Together, whoever presses it ta
 function leave(){if(duo)duoStop();goHome()}
 
 // ---------- playing together ----------
-const LITEV=2,AHEAD=.4;let duo=null,hosts=new Map(),sendT=0,arrived=0;
+const LITEV=3,AHEAD=.4;let duo=null,hosts=new Map(),sendT=0,arrived=0;
 const RADIO=()=>window.MonkeyLink||WEBPLAY?hub:null;
 const num=(v,lo,hi,or=0)=>Number.isFinite(v)?clamp(v,lo,hi):or;
-const pals=()=>duo?[...duo.pals.values()].filter(p=>p.told&&!(p.seen&&now()-p.seen>8)):[],now=()=>performance.now()/1000; // a phone that went quiet is not waited for
+const pals=()=>duo?[...duo.pals.values()].filter(p=>p.told):[],now=()=>performance.now()/1000;
+const quiet=P=>now()-P.seen>8; // the party does not wait for a phone that went quiet
 const duoOn=()=>!!(duo&&duo.playing);
-const lead=()=>{if(!duoOn())return null;let x=null;for(const P of pals())if(P.buf.length)x=Math.max(x===null?-1e9:x,P.buf[P.buf.length-1].x);return x};
+const lead=()=>{if(!duoOn())return null;let x=null;for(const P of pals())if(P.buf.length&&!quiet(P))x=Math.max(x===null?-1e9:x,P.buf[P.buf.length-1].x);return x};
 const tellPal=o=>{const r=RADIO();if(r&&duo&&duo.up)r.send(JSON.stringify(o))};
 const hello=()=>tellPal({k:'hi',v:LITEV,name:save.name,wear:save.wear});
 // on the website nothing else keeps the screen on, and a phone that goes to sleep loses the others
@@ -2690,13 +2691,16 @@ function linkSays(what,text,more){
  if(!duo)return;const id=num(parseInt(more,10),0,3,0);
  if(what==='found'){const was=hosts.get(String(text));hosts.set(String(text),{name:cleanName(more)||was&&was.name||'Monkey',at:now()});if(duo.back&&!duo.up&&!duo.joining&&duo.via[0]!=='c'&&hosts.get(String(text)).name===duo.back.name)joinGame(String(text));if(!duo.up)buildDuo()}
  else if(what==='wifi'){duo.say=text==='no'?'All phones need the same Wi-Fi':text==='off'?'Turn on Bluetooth, or use the same Wi-Fi':text==='old'?'Use the same Wi-Fi on every phone':'';if(!duo.up)buildDuo()}
- else if(what==='open'){duo.up=true;if(duo.host)duo.pals.delete(id);if(!duo.host){duo.me=id;duo.back=null;hello()}duo.joining=false;duo.say='';buildDuo()}
+ else if(what==='open'){duo.up=true;if(duo.host){duo.pals.delete(id);}if(!duo.host){duo.me=id;duo.back=null;hello()}duo.joining=false;duo.say='';buildDuo()}
  else if(what==='failed'&&duo.back)comeBack(2500);
  else if(what==='failed'){const id=duo.joining&&duo.joining.id;duo.joining=false;duo.say='That did not work. Try again';if(id&&!duo.up&&id[0]!=='c')RADIO().find();buildDuo()} // the app stops listening when it joins, so it looks again
  else if(what==='closed'){if(duo.host)palGone(id);else if(duo.up)lineLost()}
  else if(what==='line'&&(duo.host?id>0:true))heardPal(String(text),id);
 }
-function palGone(id){if(!duo||!duo.pals.delete(id))return;if(duo.host){tellPal({k:'gone',id});const r=RADIO();if(r)r.drop(id)}buildDuo()}
+// Being found close by costs a phone a lot of its radio, so it stops while everybody swings, and starts again when somebody was lost and at the
+// party. Joining by code goes another way and always works
+function nearDoor(on){const n=window.MonkeyLink;if(duo&&duo.host&&n&&n.door&&duo.shut===on){duo.shut=!on;n.door(on)}}
+function palGone(id){if(!duo||!duo.pals.delete(id))return;if(duo.playing){nearDoor(true);const d=duo;clearTimeout(d.doorT);d.doorT=setTimeout(()=>{if(duo===d&&d.playing&&!m.st)nearDoor(false)},50000)}if(duo.host){tellPal({k:'gone',id});const r=RADIO();if(r)r.drop(id)}buildDuo()}
 // the line to the host broke. The game goes on, and meanwhile this phone tries to get back in: by the same code, or to the same game close by
 function lineLost(){
  if(!duo.back){if(!duo.pals.size)return lobbyGone();duo.back={until:now()+45,name:(duo.pals.get(0)||{}).name}}
@@ -2704,15 +2708,15 @@ function lineLost(){
 }
 function comeBack(wait){const d=duo;setTimeout(()=>{
  if(duo!==d||d.up||!d.back)return;if(now()>d.back.until){if(d.playing){wifiAwake(false);RADIO().stop();duo=null}else lobbyGone();return} // the others are gone: he plays on by himself
- d.joining=false;if(d.via[0]==='c')joinGame(d.via);else{hosts.clear();RADIO().find()}},wait)}
+ d.joining=false;if(d.via[0]==='c')joinGame(d.via);else{hosts.clear();RADIO().find();comeBack(9000)}},wait)}
 function lobbyGone(){if(!duo)return;const was=duo.playing,r=RADIO();if(r)r.stop();duo=null;if(was)goHome();else if(current==='together')buildDuo()}
 function heardPal(line,id){
- if(id===duo.me)return;let P=duo.pals.get(id);
+ if(id===duo.me)return;let P=duo.pals.get(id);if(P)P.seen=now();
  if(line[0]==='p'){if(P)hearPlace(P,line);return}
  let o;try{o=JSON.parse(line)}catch(e){return}if(!o||typeof o!=='object')return;
  if(o.k==='hi'){
   if(o.v!==LITEV){duo.say='Every phone needs the same version of the game';buildDuo();return}
-  const isNew=!P;if(!P)duo.pals.set(id,P={id,buf:[]});P.name=cleanName(o.name)||'Monkey';P.wear=cleanWear(o.wear);P.told=true;P.seen=0;if(isNew){hello();sfx('ready');monkeyCall('happy',{force:true})}
+  const isNew=!P;if(!P)duo.pals.set(id,P={id,buf:[]});P.name=cleanName(o.name)||'Monkey';P.wear=cleanWear(o.wear);P.told=true;P.seen=now();if(isNew){hello();sfx('ready');monkeyCall('happy',{force:true})}
   if(isNew&&duo.host&&duo.playing)tellPal({k:'go',place,seed,run:duo.run,x:Math.round(m.x),late:id}); // somebody came later, or came back: straight into the game beside us
   buildDuo()}
  else if(o.k==='go'&&id===0){if(o.late!==undefined&&o.late!==duo.me)return;if(o.late!==undefined&&duo.playing&&state==='play'&&o.place===place&&o.seed===seed){duo.run=num(o.run,0,1e6)|0;return} // back in the same game: he just goes on
@@ -2722,7 +2726,7 @@ function heardPal(line,id){
  else if(o.k==='gone'&&id===0){duo.pals.delete(num(o.id,0,3));buildDuo()}
 }
 function hostGo(n){if(now()-(duo.went||-9)<1.5)return;duo.went=now();const s=newSeed(),run=(duo.run||0)+1;tellPal({k:'go',place:n,seed:s,run});startTogether(n,s,run,0)}
-function startTogether(n,s,run,x){duo.playing=true;duo.run=run;arrived=0;for(const P of duo.pals.values()){P.buf=[];P.shown=P.off=null;P.seen=now();P.t0=0;P.tr=[]}duo.mine=null;sendT=0;begin(n,s,Math.max(0,x-duo.me*GAP)+duo.me*GAP)}
+function startTogether(n,s,run,x){duo.playing=true;duo.run=run;if(duo.shut===undefined)duo.shut=false;nearDoor(false);arrived=0;for(const P of duo.pals.values()){P.buf=[];P.shown=P.off=null;P.sent=P.clock=P.way=undefined;P.seen=now();P.t0=0;P.tr=[]}duo.mine=null;sendT=0;begin(n,s,Math.max(0,x-duo.me*GAP)+duo.me*GAP)}
 // ---- where everybody is. A phone says where its monkey is, how fast it goes and what it hangs from about 13 times a second, and at
 // once when it grabs, lets go or bounces. The others carry on from there with the same physics, so a friend is shown where he is now and
 // not where he was when the message left. What turns out wrong is smoothed away in a few frames. Late or lost messages are never waited for
@@ -2737,10 +2741,9 @@ function hearPlace(P,line){
  let a;try{a=JSON.parse(line.slice(line.indexOf('[')))}catch(e){return}if(!Array.isArray(a)||!a.every(Number.isFinite))return;const at=performance.now();P.seen=now();
  if(line[1]==='q'){if(a[0]===duo.me)RADIO().send('pr['+P.id+','+num(a[1],0,1e10)+']');return} // how long is the way there and back?
  if(line[1]==='r'){if(a[0]===duo.me){const way=at-a[1];if(way>=0&&way<5000)P.way=P.way===undefined?way:Math.min(way,P.way*1.02+1)}return}
- if(!duo.playing||a.length!==13||a[12]!==duo.run%100||P.sent!==undefined&&a[0]<=P.sent&&a[0]>P.sent-4000)return;if(a[0]<P.sent)P.lags=null;P.sent=a[0]; // overtaken by a newer one
+ if(!duo.playing||a.length!==13||a[12]!==duo.run%100||P.sent!==undefined&&a[0]<=P.sent)return;P.sent=a[0]; // overtaken by a newer one
  // both clocks run alike, so the quickest message so far tells how they differ
- // only the last seconds count, because a phone's clock stands still while it sleeps
- const lag=at-a[0];if(!P.lags||at-P.lagAt>2500){P.lags=[lag,P.lags?P.lags[0]:lag];P.lagAt=at}P.lags[0]=Math.min(P.lags[0],lag);P.clock=Math.min(P.lags[0],P.lags[1]);
+ const lag=at-a[0];P.clock=P.clock===undefined||lag<P.clock?lag:Math.min(lag,P.clock+1.5);
  const old=P.buf.length?palGuess(P,at):null,vi=clamp(a[5]|0,0,vines.length-1);
  P.buf.push({t:a[0],x:clamp(a[1],-1e3,LEN+2e3),y:clamp(a[2],-3e3,3e3),r:clamp(a[3],-9,9),kind:a[4]|0,on:a[4]===1,vi,ax:vines[vi].x,ay:clamp(a[6],-4e3,3e3),vx:clamp(a[7],-2e3,2e3),vy:clamp(a[8],-2e3,2e3),spin:clamp(a[9],-30,30),st:a[10]|0,bub:a[11]});if(P.buf.length>3)P.buf.shift();
  const is=palGuess(P,at),e=P.off||(P.off={x:0,y:0,r:0});if(old){e.x+=old.x-is.x;e.y+=old.y-is.y;e.r=norm(e.r+old.r-is.r)}if(!old||Math.hypot(e.x,e.y)>900)e.x=e.y=e.r=0;
@@ -2755,13 +2758,16 @@ function palGuess(P,at){
  else if(s.kind===2){q.x+=s.vx*age;q.y+=s.vy*age}
  return q;
 }
-function palsStep(dt){if(!duoOn())return;const at=performance.now(),soft=Math.exp(-dt*7);for(const P of duo.pals.values()){if(!P.buf.length){P.shown=null;continue}const q=palGuess(P,at),e=P.off;if(e){const k=Math.max(soft,1-600*dt/(Math.hypot(e.x,e.y)||1));e.x*=k;e.y*=k;e.r*=k;q.x+=e.x;q.y+=e.y;q.r+=e.r}P.shown=q}}
+function palsStep(dt){if(!duoOn())return;const at=performance.now(),k=Math.exp(-dt*11);for(const P of duo.pals.values()){if(!P.buf.length){P.shown=null;continue}const q=palGuess(P,at),e=P.off;if(e){e.x*=k;e.y*=k;e.r*=k;q.x+=e.x;q.y+=e.y;q.r+=e.r}P.shown=q}}
 const palAt=P=>P.shown;
-const everyoneIn=()=>!duoOn()||pals().every(P=>P.buf.length&&P.buf[P.buf.length-1].st===2);
+const everyoneIn=()=>!duoOn()||pals().every(P=>quiet(P)||P.buf.length&&P.buf[P.buf.length-1].st===2);
 function duoTick(dt){
- if(!duoOn()||state!=='play')return;
+ if(!duo||!duo.up)return;
+ if((duo.beat=(duo.beat||0)-dt)<=0){
+  duo.beat=1;tellPal({k:'hb'});for(const P of pals())RADIO().send('pq['+P.id+','+Math.round(performance.now())+']');
+  if(duo.host){for(const P of pals())if(now()-P.seen>60)palGone(P.id)}else if(duo.pals.size&&pals().every(P=>now()-P.seen>60)){lineLost();return}}
+ if(!duo.playing||state!=='play')return;
  tellPlace(dt);
- if((duo.beat=(duo.beat||0)-dt)<=0){const l=pals();duo.beat=.4;if(l.length){const P=l[duo.turn=((duo.turn|0)+1)%l.length];RADIO().send('pq['+P.id+','+Math.round(performance.now())+']')}}
  // when somebody has been waiting at the party for a while, a bubble brings the last ones there
  if(!m.st&&pals().some(P=>P.buf.length&&P.buf[P.buf.length-1].st===2)){arrived+=dt;if(arrived>18&&!m.bub){m.on=null;m.bub=.01;m.want=false;sfx('ready')}}
 }
@@ -2868,7 +2874,7 @@ function frame(at){
  const dt=clamp((at-prev)/1000,0,.05);prev=at;t+=dt;const n=Math.max(1,Math.ceil(dt/.009));
  if(dt>0){for(let i=0;i<n;i++)step(dt/n);
   m.sqV+=(-m.sq*260-m.sqV*14)*dt;m.sq=clamp(m.sq+m.sqV*dt,-.3,.35);m.dizzy=Math.max(0,(m.dizzy||0)-dt);
-  if(state==='play'){touchThings(dt);duoTick(dt);palsStep(dt);score=m.x/PX}stepParts(dt);aim(dt)}
+  if(state==='play'){touchThings(dt);palsStep(dt);score=m.x/PX}stepParts(dt);aim(dt);duoTick(dt)}
  draw(dt);if(state==='play')hud(dt);if(current==='monkey')paintTry();if(current==='monkey')paintThumbs();requestAnimationFrame(frame);
 }
 for(const [id,name] of [['icMonkey','monkey'],['icPlaces','map'],['icBanana','banana']])$(id).style.backgroundImage='url('+iconURL(name)+')';
