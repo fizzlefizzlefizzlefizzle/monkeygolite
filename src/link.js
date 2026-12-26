@@ -41,7 +41,8 @@ const hub={hosting:false,open:false,near:new Set(),far:new Map(),up:'',peer:null
   const p={c,p:null,id:-1,now:this.round};this.calls.add(p);setTimeout(()=>{if(p.id===-1)this.lost(p)},20000);
   c.on('data',d=>{if(p.now===this.round&&typeof d==='string'&&d.length<16384)this.heardFar(p,d)});c.on('close',()=>this.lost(p));c.on('error',()=>this.lost(p));
   c.on('open',()=>{if(p.now!==this.round||p.id===-2)return;p.p=c.peerConnection.createDataChannel('p',{negotiated:true,id:900,ordered:false,maxRetransmits:0});p.p.bufferedAmountLowThreshold=150;p.p.onbufferedamountlow=()=>this.places(p);p.p.onmessage=e=>{if(p.now===this.round&&typeof e.data==='string'&&e.data.length<4096)this.heardFar(p,e.data)};this.linked(p)})},
- call(code){for(const p of [...this.far.values(),...this.calls])this.hangUp(p);this.meet('',q=>this.wire(q.connect(ROOM+code,{label:'m',serialization:'raw',reliable:true})))},
+ // the one who joins makes up a name for itself: asking the service for one is a web request, and the app refuses those
+ call(code){for(const p of [...this.far.values(),...this.calls])this.hangUp(p);this.meet(ROOM+'to-'+Array.from({length:4},()=>this.newCode()).join(''),q=>this.wire(q.connect(ROOM+code,{label:'m',serialization:'raw',reliable:true})))},
  slot(){for(let i=3;i>0;i--)if(!this.near.has(i)&&!this.far.has(i))return i;return -1},
  linked(p){
   if(p.id>=0)return;if(!this.hosting){p.id=0;this.far.set(0,p);return}

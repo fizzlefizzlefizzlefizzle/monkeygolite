@@ -277,12 +277,14 @@ const hello=()=>tellPal({k:'hi',v:LITEV,name:save.name,wear:save.wear});
 const wifiAwake=on=>{const n=window.MonkeyLink;if(n&&n.awake)n.awake(on)}; // otherwise the phone lets its Wi-Fi doze between messages
 function duoStop(){wifiAwake(false);const r=RADIO();if(duo&&duo.up)tellPal({k:'bye'});if(r)r.stop();duo=null;hosts.clear()}
 function duoStart(host){const r=RADIO();if(!r)return;duoStop();duo={host,me:0,up:false,playing:false,say:'',pals:new Map(),code:''};if(host)r.host(save.name);else r.find();wifiAwake(true);buildDuo()}
+function joinGame(id){ // a game that does not answer is given up after a while, instead of saying Joining for ever
+ const d=duo,go=duo.joining={id};duo.say='';RADIO().join(id);buildDuo();setTimeout(()=>{if(duo===d&&!d.up&&d.joining===go)linkSays('failed')},22000)}
 function linkSays(what,text,more){
  if(!duo)return;const id=num(parseInt(more,10),0,3,0);
- if(what==='found'){hosts.set(String(text),{name:cleanName(more)||'Monkey',at:now()});if(!duo.up)buildDuo()}
+ if(what==='found'){const was=hosts.get(String(text));hosts.set(String(text),{name:cleanName(more)||was&&was.name||'Monkey',at:now()});if(!duo.up)buildDuo()}
  else if(what==='wifi'){duo.say=text==='no'?'All phones need the same Wi-Fi':text==='off'?'Turn on Bluetooth, or use the same Wi-Fi':text==='old'?'Use the same Wi-Fi on every phone':'';if(!duo.up)buildDuo()}
  else if(what==='open'){duo.up=true;if(!duo.host){duo.me=id;hello()}duo.joining=false;duo.say='';buildDuo()}
- else if(what==='failed'){duo.joining=false;duo.say='That did not work. Try again';buildDuo()}
+ else if(what==='failed'){const id=duo.joining&&duo.joining.id;duo.joining=false;duo.say='That did not work. Try again';if(id&&!duo.up&&id[0]!=='c')RADIO().find();buildDuo()} // the app stops listening when it joins, so it looks again
  else if(what==='closed'){if(duo.host)palGone(id);else lobbyGone()}
  else if(what==='line'&&(duo.host?id>0:true))heardPal(String(text),id);
 }
@@ -378,8 +380,14 @@ const PICS=JSON.parse($('pics').textContent);
 function buildPlaces(){const g=$('placeGrid');g.textContent='';PLACES.forEach((n,i)=>{const b=document.createElement('button');b.style.backgroundImage='url('+PICS[i]+')';b.innerHTML='<b></b>';b.firstChild.textContent=n;b.classList.toggle('on',i===save.place);b.onclick=()=>{sfx('ready');if(duo&&duo.host&&duo.up)hostGo(i);else begin(i,newSeed())};g.append(b)})}
 // Together
 const LETTERS=[...'BCDFGHJKMNPQRTVWXY'];let typed='';
+// games close by. One that is heard over Wi-Fi and over Bluetooth is listed once
+const gamesNear=()=>{const l=[...hosts].filter(([,h])=>now()-h.at<9);return l.filter(([id,h],i)=>id[0]==='w'||!l.some(([o,q],j)=>q.name.startsWith(h.name)&&(o[0]==='w'||j>i)))};
+let duoShown='';
 function buildDuo(){
- if(current!=='together')return;const box=$('duoBox'),r=RADIO();box.textContent='';
+ if(current!=='together')return;const box=$('duoBox'),r=RADIO();
+ // Bluetooth reports a game many times a second. Only something new may redraw the buttons, because a finger that is just pressing one would miss it
+ const key=JSON.stringify([!!r,save.name,save.wear,duo&&[duo.host,duo.up,duo.code,duo.say,!!duo.joining,typed,[...duo.pals.values()].filter(p=>p.told).map(p=>[p.id,p.name,p.wear]),duo.host||duo.up?0:gamesNear().map(([,h])=>h.name)]]);
+ if(key===duoShown&&box.firstChild)return;duoShown=key;box.textContent='';
  const el=(tag,cls,text,on)=>{const e=document.createElement(tag);e.className=cls;if(text!==undefined)e.textContent=text;if(on)e.onclick=()=>{sfx('tap');on()};box.append(e);return e};
  if(!r){el('p','big','Playing together works in the Android app.');return}
  if(!duo){el('p','big','Up to 4 monkeys, each on their own phone or tablet');const row=el('div','row');box.append(row);row.append(el('button','go','Start a game',()=>{duoStart(true)}),el('button','go blue','Join a game',()=>{typed='';duoStart(false)}));
@@ -388,14 +396,15 @@ function buildDuo(){
   const row=el('div','row crew');for(const q of [{name:save.name,wear:save.wear},...[...duo.pals.values()].filter(p=>p.told)]){const d=document.createElement('div'),c=document.createElement('canvas');c.width=c.height=220;d.append(c);const b=document.createElement('b');b.textContent=q.name;d.append(b);row.append(d);const g=c.getContext('2d');g.translate(118,124);g.scale(2.1,2.1);drawMonkey(g,KIT,clonePose('idle'),1,.1,{wear:q.wear})}
   for(let i=row.children.length;i<4;i++){const d=document.createElement('div');d.className='free';d.textContent='?';row.append(d)}
   if(duo.host){const line=el('p','big','');line.innerHTML=duo.code?'Code: <strong></strong>':'';if(duo.code)line.querySelector('strong').textContent=duo.code;el('p','say',duo.say||(duo.pals.size?'Press GO! when everybody is here':'On the other phones, press Join a game'));if(duo.pals.size)el('button','go huge','GO!',()=>hostGo(save.place))}
+  else if(duo.say)el('p','big',duo.say);
   else el('p','big','Waiting for '+((duo.pals.get(0)||{}).name||'the first monkey')+' to press GO!');
   return}
  if(duo.joining){el('p','big','Joining...');return}
- const list=[...hosts].filter(([,h])=>now()-h.at<9);
- if(window.MonkeyLink){el('p','say',duo.say||(list.length?'Tap a game to join it':'Looking for games close by...'));const row=el('div','row');for(const [id,h] of list){const b=document.createElement('button');b.className='go';b.textContent=h.name;b.onclick=()=>{sfx('tap');duo.joining=true;r.join(id);buildDuo()};row.append(b)}}
+ const list=gamesNear();
+ if(window.MonkeyLink){el('p','say',duo.say||(list.length?'Tap a game to join it':'Looking for games close by...'));const row=el('div','row');list.forEach(([,h],i)=>{const b=document.createElement('button');b.className='go';b.textContent=h.name;b.onclick=()=>{const g=gamesNear()[i];sfx('tap');if(g)joinGame(g[0])};row.append(b)})}
  else if(duo.say)el('p','say',duo.say);
  if(WEBPLAY){el('p','say','Or tap the 4 letters shown on the other phone');el('p','code',(typed+'____').slice(0,4));const pad=el('div','pad');
-  for(const c of [...LETTERS,'⌫']){const b=document.createElement('button');b.textContent=c;b.setAttribute('aria-label',c==='⌫'?'Delete':c);b.onclick=()=>{sfx('tap');if(c==='⌫')typed=typed.slice(0,-1);else if(typed.length<4)typed+=c;if(typed.length===4){const code=typed;typed='';duo.joining=true;duo.say='';r.join('c'+code)}buildDuo()};pad.append(b)}}
+  for(const c of [...LETTERS,'⌫']){const b=document.createElement('button');b.textContent=c;b.setAttribute('aria-label',c==='⌫'?'Delete':c);b.onclick=()=>{sfx('tap');if(c==='⌫')typed=typed.slice(0,-1);else if(typed.length<4)typed+=c;if(typed.length===4){const code=typed;typed='';joinGame('c'+code)}buildDuo()};pad.append(b)}}
 }
 setInterval(()=>{if(current==='together'&&duo&&!duo.up&&!duo.host&&!duo.joining&&window.MonkeyLink)buildDuo()},2500);
 // Grown-ups
